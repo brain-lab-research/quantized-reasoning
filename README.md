@@ -7,11 +7,6 @@ Accepted at [AAAI-27](https://aaai.org/conference/aaai/aaai-27/), Montréal, Can
 
 [![Montréal at blue hour, with a collectible toy figure in a red Canada hockey jersey walking along the snowy promenade.](assets/aaai27-montreal.gif)](https://aaai.org/conference/aaai/aaai-27/)
 
-Code and experiments for:
-
-**Extreme Low-Bit Inference in Reasoning Models: Failure Modes and Targeted Recovery**
-arXiv: [2606.02011](https://arxiv.org/abs/2606.02011)
-
 ## TL;DR
 
 Low-bit quantization can make reasoning models cheaper per token, but that does

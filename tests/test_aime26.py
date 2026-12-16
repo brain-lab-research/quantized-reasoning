@@ -6,11 +6,11 @@ def test_aime26_registered():
     assert "aime26" in BenchmarkRegistry.available()
 
 
-def test_aime26_extract_answer_boxed_only():
+def test_aime26_extract_answer_boxed_then_numeric():
     adapter = AIME26Adapter()
     assert adapter.extract_answer("Reasoning... \\boxed{277}") == "277"
     assert adapter.extract_answer("First \\boxed{1} then \\boxed{42}") == "42"
-    assert adapter.extract_answer("The answer is 277 without a box.") is None
+    assert adapter.extract_answer("The answer is 277 without a box.") == "277"
     assert adapter.extract_answer("no answer here") is None
 
 

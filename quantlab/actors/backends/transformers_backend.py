@@ -6,6 +6,7 @@ from typing import Any, Optional
 import torch
 
 from quantlab.actors.backends.base import BackendBase
+from quantlab.core.token_data import TokenizedResult, generation_token_metadata
 from quantlab.core.types import GenerationParams, PrecisionMode, QuantizationMethod, TimingInfo
 
 _TORCH_DTYPE_MAP: dict[PrecisionMode, Any] = {
@@ -187,7 +188,10 @@ class TransformersBackend(BackendBase):
             tokens_per_second=token_count / max(elapsed_ms / 1000, 1e-9),
             token_count=token_count,
         )
-        return text, token_count, timing
+        return TokenizedResult(
+            (text, token_count, timing),
+            generation_token_metadata(self._tokenizer, new_ids.tolist(), text),
+        )
 
     @torch.inference_mode()
     def generate_with_kv(
@@ -239,7 +243,10 @@ class TransformersBackend(BackendBase):
             tokens_per_second=token_count / max(elapsed_ms / 1000, 1e-9),
             token_count=token_count,
         )
-        return text, token_count, timing, outputs.past_key_values
+        return TokenizedResult(
+            (text, token_count, timing, outputs.past_key_values),
+            generation_token_metadata(self._tokenizer, new_ids.tolist(), text),
+        )
 
     @torch.inference_mode()
     def get_kv_cache(self, prompt: str) -> tuple[Any, int]:

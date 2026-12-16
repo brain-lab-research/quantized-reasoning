@@ -10,8 +10,8 @@ from quantlab.metrics.generation import (
     ActorTokenSplitMetric,
     CommitGapMetric,
     FinishCommitMetric,
-    LoopDetectedMetric,
-    LoopOnsetTokensMetric,
+    SentenceLoopDetectedMetric,
+    SentenceLoopOnsetTokensMetric,
     ReasoningLengthMetric,
     StopTokenProbeMetric,
     ThinkClosedMetric,
@@ -80,12 +80,12 @@ def test_reasoning_length():
     assert ReasoningLengthMetric().compute(trace, make_judgement()) == 5
 
 
-def test_loop_detected_no_loop():
+def test_sentence_loop_detected_no_loop():
     trace = make_trace_with_segments([("fp", "the quick brown fox jumps over the lazy dog.")])
-    assert LoopDetectedMetric(min_consecutive=3).compute(trace, make_judgement()) == 0
+    assert SentenceLoopDetectedMetric(min_consecutive=3).compute(trace, make_judgement()) == 0
 
 
-def test_loop_detected_consecutive_sentence_block():
+def test_sentence_loop_detected_consecutive_sentence_block():
     s = (
         "I will restate this idea. "
         "I will restate this idea. "
@@ -93,10 +93,10 @@ def test_loop_detected_consecutive_sentence_block():
         "Then stop."
     )
     trace = make_trace_with_segments([("fp", s)])
-    assert LoopDetectedMetric(min_consecutive=3).compute(trace, make_judgement()) == 1
+    assert SentenceLoopDetectedMetric(min_consecutive=3).compute(trace, make_judgement()) == 1
 
 
-def test_loop_detected_global_repeat_without_streak():
+def test_sentence_loop_detected_global_repeat_without_streak():
     s = "Repeated argument meets minimum length criterion here."
     f = "Filler bridging material between repeated sentence units."
     parts: list[str] = []
@@ -106,11 +106,11 @@ def test_loop_detected_global_repeat_without_streak():
             parts.append(f)
     body = " ".join(parts)
     trace = make_trace_with_segments([("fp", body)])
-    m = LoopDetectedMetric(min_consecutive=999)
+    m = SentenceLoopDetectedMetric(min_consecutive=999)
     assert m.compute(trace, make_judgement()) == 1
 
 
-def test_loop_detected_global_repeat_skips_hesitation_sentence():
+def test_sentence_loop_detected_global_repeat_skips_hesitation_sentence():
     w = (
         "Wait, let me reconsider this equation step carefully one more brief time "
         "before moving on entirely."
@@ -124,10 +124,10 @@ def test_loop_detected_global_repeat_skips_hesitation_sentence():
             parts.append(f)
     body = " ".join(parts)
     trace = make_trace_with_segments([("fp", body)])
-    assert LoopDetectedMetric(min_consecutive=999).compute(trace, make_judgement()) == 0
+    assert SentenceLoopDetectedMetric(min_consecutive=999).compute(trace, make_judgement()) == 0
 
 
-def test_loop_detected_global_repeat_counts_hesitation_if_filter_off():
+def test_sentence_loop_detected_global_repeat_counts_hesitation_if_filter_off():
     w = (
         "Wait, let me reconsider this equation step carefully one more brief time "
         "before moving on entirely."
@@ -140,24 +140,24 @@ def test_loop_detected_global_repeat_counts_hesitation_if_filter_off():
             parts.append(f)
     body = " ".join(parts)
     trace = make_trace_with_segments([("fp", body)])
-    m = LoopDetectedMetric(
+    m = SentenceLoopDetectedMetric(
         min_consecutive=999,
         global_repeat_skip_sentence_patterns=(),
     )
     assert m.compute(trace, make_judgement()) == 1
 
 
-def test_loop_detected_near_duplicate_not_adjacent_ok():
+def test_sentence_loop_detected_near_duplicate_not_adjacent_ok():
     a = (
         "The factors are listed here. Middle filler text. "
         "The factors are listed here. More stuff. "
         "The factors are listed here."
     )
     trace = make_trace_with_segments([("fp", a)])
-    assert LoopDetectedMetric(min_consecutive=3).compute(trace, make_judgement()) == 0
+    assert SentenceLoopDetectedMetric(min_consecutive=3).compute(trace, make_judgement()) == 0
 
 
-def test_loop_detected_global_optional_off():
+def test_sentence_loop_detected_global_optional_off():
     s = "Same sentence repeats many times in this synthetic stress test."
     f = "We insert filler sentences so streak never completes here today."
     parts: list[str] = []
@@ -167,11 +167,11 @@ def test_loop_detected_global_optional_off():
             parts.append(f)
     body = " ".join(parts)
     trace = make_trace_with_segments([("fp", body)])
-    m = LoopDetectedMetric(min_consecutive=999, global_repeat_threshold=None)
+    m = SentenceLoopDetectedMetric(min_consecutive=999, global_repeat_threshold=None)
     assert m.compute(trace, make_judgement()) == 0
 
 
-def test_loop_onset_tokens_with_streak():
+def test_sentence_loop_onset_tokens_with_streak():
     sent = (
         "repeated derivation step without progressing anywhere useful at all yet. "
         "repeated derivation step without progressing anywhere useful at all yet. "
@@ -179,8 +179,8 @@ def test_loop_onset_tokens_with_streak():
         "Then uniqueness."
     )
     trace = make_trace_with_segments([("fp", sent)])
-    m_on = LoopOnsetTokensMetric(min_consecutive=3)
-    det = LoopDetectedMetric(min_consecutive=3).compute(trace, make_judgement())
+    m_on = SentenceLoopOnsetTokensMetric(min_consecutive=3)
+    det = SentenceLoopDetectedMetric(min_consecutive=3).compute(trace, make_judgement())
     onset = m_on.compute(trace, make_judgement())
     assert det == 1
     assert onset >= 0

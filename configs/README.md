@@ -1,5 +1,10 @@
 # Experiment configs
 
+These are exploratory presets. For the manuscript decoding settings use
+`scripts/run_experiment.py <single-stage.yaml> --paper-profile --seed "$RUN_SEED"`.
+See [paper protocol](../docs/PAPER_PROTOCOL.md) for seed/provenance limitations.
+The profile does not quantize weights and does not infer historical paper runs.
+
 YAMLs: `configs/<dataset>/<model_family>/<variant>.yaml`
 
 Datasets: `aime2026`, `arc_challenge`, `arc_easy`, `gpqa_diamond`, `gsm8k`, `math500`, `piqa`, `strategyqa`, `winogrande`.

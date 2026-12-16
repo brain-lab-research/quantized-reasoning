@@ -59,11 +59,30 @@ class TraceSegment:
         return self.start_token_idx + self.token_count
 
     def split_at(self, char_offset: int) -> tuple[TraceSegment, TraceSegment]:
-        """Split this segment at a character offset.  token_count is estimated proportionally."""
+        """Split at a character offset, preserving exact token metadata when aligned."""
+        from bisect import bisect_right
+
+        if not 0 <= char_offset <= len(self.text):
+            raise ValueError("Split offset is outside segment text")
         left_text = self.text[:char_offset]
         right_text = self.text[char_offset:]
         ratio = char_offset / max(len(self.text), 1)
-        left_tokens = max(1, round(self.token_count * ratio))
+        left_tokens = round(self.token_count * ratio)
+        left_metadata, right_metadata = dict(self.metadata), dict(self.metadata)
+        ends = self.metadata.get("token_end_offsets")
+        ids = self.metadata.get("token_ids")
+        if (ends is not None and ids is not None
+                and len(ends) == len(ids) == self.token_count
+                and (char_offset == 0 or char_offset in ends)):
+            left_tokens = bisect_right(ends, char_offset) if char_offset else 0
+            left_metadata.update(token_ids=ids[:left_tokens], token_end_offsets=ends[:left_tokens])
+            right_metadata.update(token_ids=ids[left_tokens:],
+                                  token_end_offsets=[e - char_offset for e in ends[left_tokens:]])
+        else:
+            # A character split inside a token cannot retain exact token IDs.
+            for metadata in (left_metadata, right_metadata):
+                metadata.pop("token_ids", None)
+                metadata.pop("token_end_offsets", None)
         right_tokens = max(0, self.token_count - left_tokens)
         left = TraceSegment(
             actor_id=self.actor_id,
@@ -72,7 +91,7 @@ class TraceSegment:
             start_token_idx=self.start_token_idx,
             role=self.role,
             timing=self.timing,
-            metadata=dict(self.metadata),
+            metadata=left_metadata,
             stage_prompt_sent=self.stage_prompt_sent,
             llm_prompt_full=self.llm_prompt_full,
         )
@@ -82,7 +101,7 @@ class TraceSegment:
             token_count=right_tokens,
             start_token_idx=self.start_token_idx + left_tokens,
             role=self.role,
-            metadata=dict(self.metadata),
+            metadata=right_metadata,
             stage_prompt_sent=self.stage_prompt_sent,
             llm_prompt_full=self.llm_prompt_full,
         )

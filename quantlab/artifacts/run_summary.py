@@ -5,12 +5,14 @@ from __future__ import annotations
 from typing import Any, Optional
 
 
-def coerce_numeric_for_agg(v: Any) -> Optional[float]:
+def coerce_numeric_for_agg(v: Any, metric_name: str = "") -> Optional[float]:
     if v is None:
         return None
     if isinstance(v, bool):
         return 1.0 if v else 0.0
     if isinstance(v, (int, float)):
+        if metric_name in {"tokens_to_first_answer", "commit_gap", "loop_onset_tokens"} and v < 0:
+            return None  # -1 is absence, not an observed token position/gap.
         return float(v)
     return None
 
@@ -50,7 +52,7 @@ def aggregate_metrics_mean(rows: list[dict[str, Any]]) -> dict[str, Any]:
             if nested:
                 out[name] = nested
         else:
-            nums = [n for v in col for n in [coerce_numeric_for_agg(v)] if n is not None]
+            nums = [n for v in col for n in [coerce_numeric_for_agg(v, name)] if n is not None]
             if nums:
                 out[name] = sum(nums) / len(nums)
     return out

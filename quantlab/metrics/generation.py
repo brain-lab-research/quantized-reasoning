@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+
+from quantlab.core.repetition import first_token_loop
+from quantlab.core.token_data import trace_token_ids
 from quantlab.core.trace import Trace
+from quantlab.evaluation.extractor import find_first_candidate_token_idx
 from quantlab.evaluation.judge import JudgementResult
 from quantlab.metrics.base import MetricBase
 
@@ -124,7 +128,7 @@ class ReasoningLengthMetric(MetricBase):
         return trace.total_generated_tokens
 
 
-class LoopDetectedMetric(MetricBase):
+class SentenceLoopDetectedMetric(MetricBase):
     """
     ``1`` when **either**, using **sentence** units only — split like
     ``_LOOP_UNIT_SEP_SENTENCE`` (blank-line blocks ``\\n\\n`` or whitespace after ``.!?``).
@@ -141,7 +145,7 @@ class LoopDetectedMetric(MetricBase):
     Use ``global_repeat_skip_sentence_patterns=()`` to disable the filter.
     """
 
-    name = "loop_detected"
+    name = "sentence_loop_detected"
 
     def __init__(
         self,
@@ -202,35 +206,45 @@ class ThinkClosedMetric(MetricBase):
         return 1  # no think scaffolding → N/A / OK
 
 
-class CommitGapMetric(MetricBase):
+class TokensToFirstAnswerMetric(MetricBase):
+    """TTFA: first parseable answer token position, independent of final correctness.
+
+    ``-1`` means no parseable answer. Missing token alignment is an error (the
+    runner records null), never a fabricated approximate token position.
     """
-    Number of tokens between the first candidate-answer appearance and the
-    final token.  Returns -1 if no candidate answer was found.
-    """
+
+    name = "tokens_to_first_answer"
+
+    def __init__(self, benchmark: str | None = None) -> None:
+        self.benchmark = benchmark
+
+    def compute(self, trace: Trace, judgement: JudgementResult) -> int:
+        from quantlab.benchmarks.registry import BenchmarkRegistry
+
+        benchmark = self.benchmark or trace.metadata.get("benchmark")
+        if not benchmark:
+            raise ValueError("TTFA requires the benchmark task parser")
+        position = find_first_candidate_token_idx(trace, BenchmarkRegistry.build(benchmark))
+        return -1 if position is None else position
+
+
+class CommitGapMetric(TokensToFirstAnswerMetric):
+    """Paper commitment gap: tokens after the first parseable answer / trace length."""
 
     name = "commit_gap"
 
-    def __init__(self, candidate_pattern: str = r"\\boxed\{") -> None:
-        self._pat = re.compile(candidate_pattern)
-
-    def compute(self, trace: Trace, judgement: JudgementResult) -> int:
-        text = trace.generated_text
-        m = self._pat.search(text)
-        if m is None:
-            return -1
-        char_ratio = m.start() / max(len(text), 1)
-        first_token_idx = round(trace.total_generated_tokens * char_ratio)
-        return trace.total_generated_tokens - first_token_idx
+    def compute(self, trace: Trace, judgement: JudgementResult) -> float:
+        first = super().compute(trace, judgement)
+        if first < 0 or trace.total_generated_tokens == 0:
+            return -1.0
+        return (trace.total_generated_tokens - first) / trace.total_generated_tokens
 
 
 class TokensToFirstCorrectMetric(MetricBase):
-    """
-    Approximate token index of the first occurrence of the correct answer
-    (often reported as **TTFA** — time-to-first-correct-answer in token space).
+    """Legacy correct-answer substring diagnostic. This is NOT paper TTFA.
 
-    Uses character offset → proportional mapping to ``total_generated_tokens``;
-    not exact tokenizer positions. Returns ``-1`` if the answer never appears
-    or the trace is not correct.
+    Retained only to read/reproduce older exploratory outputs. Paper runs use
+    ``tokens_to_first_answer`` instead.
     """
 
     name = "tokens_to_first_correct"
@@ -342,10 +356,10 @@ def _loop_sentence_end_offsets(
     return ends
 
 
-class LoopOnsetTokensMetric(MetricBase):
+class SentenceLoopOnsetTokensMetric(MetricBase):
     """Earliest onset among sentence streak-completion and global-repeat-completion."""
 
-    name = "loop_onset_tokens"
+    name = "sentence_loop_onset_tokens"
 
     def __init__(
         self,
@@ -404,3 +418,29 @@ class ActorTokenSplitMetric(MetricBase):
         for seg in trace.segments:
             result[seg.actor_id] = result.get(seg.actor_id, 0) + seg.token_count
         return result
+
+
+class LoopOnsetTokensMetric(MetricBase):
+    """Token position at which the paper rolling-window detector first fires."""
+
+    name = "loop_onset_tokens"
+
+    def __init__(self, ngram_size: int = 20, max_repeats: int = 4,
+                 window_size: int = 1024) -> None:
+        self.ngram_size = ngram_size
+        self.max_repeats = max_repeats
+        self.window_size = window_size
+
+    def compute(self, trace: Trace, judgement: JudgementResult) -> int:
+        event = first_token_loop(trace_token_ids(trace), self.ngram_size,
+                                 self.max_repeats, self.window_size)
+        return -1 if event is None else event.detected_at
+
+
+class LoopDetectedMetric(LoopOnsetTokensMetric):
+    """Whether the paper token detector fires at any point in the trace."""
+
+    name = "loop_detected"
+
+    def compute(self, trace: Trace, judgement: JudgementResult) -> int:
+        return int(super().compute(trace, judgement) >= 0)

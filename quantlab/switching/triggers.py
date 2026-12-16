@@ -1,46 +1,40 @@
 from __future__ import annotations
 
 import re
-from collections import Counter
 from typing import Optional
 
 from quantlab.core.trace import Trace, TraceSegment
+from quantlab.core.repetition import first_token_loop
+from quantlab.core.token_data import trace_token_ids
 from quantlab.switching.base import SwitchCondition, SwitchDecision
 
 
 class LoopDetector(SwitchCondition):
-    """
-    Switch when the same n-gram appears too many times within the generated text.
+    """Paper detector: four identical token 20-grams in a rolling 1024-token window.
 
-    Detects degenerate repetition loops where the model keeps emitting the
-    same phrase or sentence.
+    Evaluated at segment boundaries by the executor. Detection metadata gives the
+    exact earlier token boundary; this hook alone does not interrupt a backend call.
     """
 
     name = "loop_detector"
 
-    def __init__(self, ngram_size: int = 5, max_repeats: int = 4) -> None:
+    def __init__(self, ngram_size: int = 20, max_repeats: int = 4,
+                 window_size: int = 1024) -> None:
         self.ngram_size = ngram_size
         self.max_repeats = max_repeats
+        self.window_size = window_size
 
     def evaluate(self, trace: Trace, new_segment: TraceSegment) -> SwitchDecision:
-        text = trace.generated_text
-        words = text.split()
-        if len(words) < self.ngram_size:
+        event = first_token_loop(trace_token_ids(trace), self.ngram_size,
+                                 self.max_repeats, self.window_size)
+        if event is None:
             return SwitchDecision(should_switch=False)
-
-        counts: Counter = Counter()
-        for i in range(len(words) - self.ngram_size + 1):
-            ng = tuple(words[i: i + self.ngram_size])
-            counts[ng] += 1
-
-        worst_ng, worst_count = counts.most_common(1)[0]
-        if worst_count >= self.max_repeats:
-            return SwitchDecision(
-                should_switch=True,
-                reason=f"loop detected: {worst_ng!r} repeated {worst_count}x",
-                metadata={"ngram": " ".join(worst_ng), "count": worst_count},
-            )
-        return SwitchDecision(should_switch=False)
+        return SwitchDecision(
+            should_switch=True,
+            reason=f"token loop detected: {event.count} occurrences in window {self.window_size}",
+            metadata={"ngram_token_ids": list(event.ngram), "count": event.count,
+                      "detected_at_token": event.detected_at, "window_size": self.window_size},
+        )
 
 
 class ThinkBlockNotClosed(SwitchCondition):

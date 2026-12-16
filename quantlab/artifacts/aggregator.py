@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from quantlab.artifacts.store import ArtifactStore
+from quantlab.artifacts.run_summary import coerce_numeric_for_agg
 
 
 class ResultAggregator:
@@ -44,7 +45,8 @@ class ResultAggregator:
                 "experiment_name": config.get("experiment_name", ""),
             }
             for m in scalar_metrics:
-                vals = [r[m] for r in metrics_list if m in r and isinstance(r[m], (int, float))]
+                vals = [n for r in metrics_list
+                        for n in [coerce_numeric_for_agg(r.get(m), m)] if n is not None]
                 if vals:
                     row[f"{m}_mean"] = sum(vals) / len(vals)
                     row[f"{m}_n"] = len(vals)

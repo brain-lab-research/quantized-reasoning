@@ -6,6 +6,8 @@ import sys
 import time
 from typing import TYPE_CHECKING, Any, Optional
 
+from quantlab.core.token_data import TokenizedResult, generation_token_metadata
+
 
 def _collect_child_pids(root_pid: int) -> list[int]:
     out: list[int] = []
@@ -314,6 +316,92 @@ class VLLMBackend(BackendBase):
 
     # ── generation ────────────────────────────────────────────────────────────
 
+    def generate_until_loop(self, prompt, params, monitor, answer_parser,
+                            stop_sequences=None) -> tuple[str, int, TimingInfo]:
+        """Step a single request and abort when the rolling token detector fires.
+
+        Uses the vLLM V1 engine API (0.23). It never finishes the full generation
+        merely to inspect it afterwards. Any tokens delivered beyond the trigger
+        in the same engine output remain counted as real generation work.
+        """
+        from uuid import uuid4
+        from vllm import SamplingParams
+        from vllm.sampling_params import RequestOutputKind
+
+        if not self.is_loaded():
+            self.load()
+        engine = self._llm.llm_engine
+        if engine.has_unfinished_requests():
+            raise RuntimeError("Loop rescue requires an idle, dedicated engine")
+        tokenizer = self._llm.get_tokenizer()
+        sampling = SamplingParams(
+            temperature=params.temperature, top_p=params.top_p,
+            top_k=params.top_k if params.top_k > 0 else -1,
+            repetition_penalty=params.repetition_penalty, max_tokens=params.max_new_tokens,
+            stop=list(params.stop_sequences) + (stop_sequences or []) or None,
+            seed=params.seed, output_kind=RequestOutputKind.CUMULATIVE,
+        )
+        self._vllm_finished_stats.clear()
+        started = time.perf_counter()
+        request_id = str(uuid4())
+        assigned_id = engine.add_request(request_id, prompt, sampling)
+        # V1 may randomize its internal ID. Outputs and default abort_request
+        # use the external ID supplied above; do not replace it with assigned_id.
+        ids, text, candidate = [], "", None
+        event, last_output, finished = None, None, False
+        try:
+            while engine.has_unfinished_requests():
+                for request in engine.step():
+                    if request.request_id not in {request_id, assigned_id}:
+                        raise RuntimeError("Unexpected request on dedicated loop-rescue engine")
+                    last_output = request
+                    output = request.outputs[0]
+                    current_ids = list(output.token_ids)
+                    if current_ids[:len(ids)] != ids:
+                        raise RuntimeError("Loop rescue requires cumulative, stable token outputs")
+                    previous_count = len(ids)
+                    for token_id in current_ids[previous_count:]:
+                        event = monitor.push(token_id)
+                        if event is not None:
+                            break
+                    ids, text = current_ids, output.text
+                    # A candidate must exist strictly before the trigger token.
+                    eligible = len(ids) if event is None else event.detected_at - 1
+                    if candidate is None:
+                        for position in range(previous_count + 1, eligible + 1):
+                            prefix = text if position == len(ids) else tokenizer.decode(
+                                ids[:position], skip_special_tokens=True,
+                                clean_up_tokenization_spaces=False,
+                            )
+                            answer = answer_parser(prefix)
+                            if answer is not None and str(answer).strip():
+                                candidate = {"answer": answer, "token_position": position}
+                                break
+                    finished = request.finished
+                    if event is not None or finished:
+                        break
+                if event is not None or finished:
+                    break
+        finally:
+            if not finished:
+                engine.abort_request([request_id])
+        if last_output is None:
+            raise RuntimeError("Loop-rescue engine returned no output")
+        wall_ms = (time.perf_counter() - started) * 1000
+        stats = self._assign_finished_stats([last_output]).get(last_output.request_id)
+        timing = self._timing_from_finished(stats, len(ids), wall_ms)
+        # Wall time includes detector/parser/abort work, also for aborted requests.
+        timing.total_ms = timing.generation_ms = wall_ms
+        timing.tokens_per_second = len(ids) / max(wall_ms / 1000, 1e-9)
+        metadata = generation_token_metadata(tokenizer, ids, text)
+        if event is not None:
+            metadata["loop_stop"] = {
+                "detected_at_token": event.detected_at,
+                "observed_extra_tokens": len(ids) - event.detected_at,
+                "pre_loop_candidate": candidate,
+            }
+        return TokenizedResult((text, len(ids), timing), metadata)
+
     def generate(
         self,
         prompt: str,
@@ -348,7 +436,10 @@ class VLLMBackend(BackendBase):
 
         fr = self._assign_finished_stats(outputs).get(ro.request_id)
         timing = self._timing_from_finished(fr, token_count, wall_ms)
-        return text, token_count, timing
+        return TokenizedResult(
+            (text, token_count, timing),
+            generation_token_metadata(self._llm.get_tokenizer(), output.token_ids, text),
+        )
 
     def generate_batch(
         self,
@@ -385,9 +476,8 @@ class VLLMBackend(BackendBase):
             o = out.outputs[0]
             tc = len(o.token_ids)
             fr = stats_by.get(out.request_id)
-            results.append((
-                o.text,
-                tc,
-                self._timing_from_finished(fr, tc, per_ms),
+            results.append(TokenizedResult(
+                (o.text, tc, self._timing_from_finished(fr, tc, per_ms)),
+                generation_token_metadata(self._llm.get_tokenizer(), o.token_ids, o.text),
             ))
         return results

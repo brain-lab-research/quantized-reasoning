@@ -29,6 +29,8 @@ def make_trace(generated: str, prompt: str = "") -> tuple[Trace, TraceSegment]:
         start_token_idx=0,
         role=SegmentRole.REASONING,
     )
+    ids = {word: i for i, word in enumerate(dict.fromkeys(words))}
+    seg.metadata["token_ids"] = [ids[word] for word in words]
     trace.append_segment(seg)
     return trace, seg
 

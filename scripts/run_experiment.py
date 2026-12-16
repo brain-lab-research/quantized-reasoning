@@ -20,6 +20,14 @@ def _stdout_log(message: str) -> None:
 @click.option("--verbose", "-v", is_flag=True, default=False)
 @click.option("--max-examples", type=int, default=None, help="Override max_examples")
 @click.option("--output-dir", type=str, default=None, help="Override output base_dir")
+@click.option("--paper-profile", is_flag=True,
+              help="Apply H.3 settings to a direct single-stage config (see docs/PAPER_PROTOCOL.md).")
+@click.option("--seed", type=int, default=None,
+              help="External evaluation/sampling seed (required with --paper-profile).")
+@click.option("--budget", type=click.Choice(["4096", "8192", "32768"]), default=None,
+              help="Generated-token budget with --paper-profile (default 32768).")
+@click.option("--write-config", type=click.Path(), default=None,
+              help="Write the resolved config and exit without loading models.")
 @click.option(
     "--staged/--no-staged",
     default=None,
@@ -47,6 +55,10 @@ def main(
     verbose: bool,
     max_examples: int | None,
     output_dir: str | None,
+    paper_profile: bool,
+    seed: int | None,
+    budget: str | None,
+    write_config: str | None,
     staged: bool | None,
     resume_run_id: str | None,
     resume_after_wave: int | None,
@@ -55,9 +67,19 @@ def main(
     sys.path.insert(0, str(Path(__file__).parent.parent))
 
     from quantlab.config.schema import ExperimentConfig
-    from quantlab.runner import run_experiment
 
     raw = yaml.safe_load(Path(config_path).read_text())
+    if paper_profile:
+        from quantlab.config.paper import apply_paper_profile
+        if seed is None:
+            raise click.UsageError("--paper-profile requires an explicit --seed")
+        try:
+            raw = apply_paper_profile(raw, seed=seed,
+                                      budget=32768 if budget is None else int(budget))
+        except ValueError as exc:
+            raise click.UsageError(str(exc)) from exc
+    elif seed is not None or budget is not None:
+        raise click.UsageError("--seed and --budget require --paper-profile")
 
     if max_examples is not None:
         raw.setdefault("benchmark", {})["max_examples"] = max_examples
@@ -67,6 +89,11 @@ def main(
         raw["staged_batch_size"] = staged_batch_size
 
     config = ExperimentConfig.model_validate(raw)
+    if write_config:
+        Path(write_config).write_text(yaml.safe_dump(config.model_dump(), sort_keys=False))
+        click.echo(f"Resolved config written: {write_config}")
+        return
+    from quantlab.runner import run_experiment
     if resume_after_wave is not None and resume_run_id is None:
         raise click.UsageError("--resume-after-wave requires --resume-run-id")
     use_staged = config.staged_execution if staged is None else staged

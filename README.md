@@ -125,7 +125,8 @@ Some datasets are committed under `data/`; others are loaded from HuggingFace at
 
 ## Models and precision modes
 
-The paper runs focus on Qwen reasoning models and variants such as:
+Main paper experiments compare Qwen3-8B and Qwen3-32B at FP16, GPTQ W4A16 and W2A16.
+The repository also contains exploratory/performance profiles, including:
 
 * Qwen3-32B FP16;
 * Qwen3-32B GPTQ 2-bit;
@@ -149,8 +150,16 @@ pip install -e .
 source scripts/vllm_env.sh
 ```
 
-The reported runs used a single 8×B200 machine with Python 3.11, CUDA 12.9,
-vLLM 0.21.0, torch 2.11+cu130, and transformers 5.8.
+The paper reports a **single A100 80 GB** (AMD EPYC 9554 host, 1.5 TB RAM),
+Ubuntu 24.04, CUDA 13.2, Python 3.13, PyTorch 2.11.0, Transformers 4.57.6,
+and vLLM 0.23.0 for main experiments. NVFP4 experiments use NVIDIA B200.
+These are the manuscript's reported settings; the historical run manifests
+are not included in this repository.
+
+The `requirements-vllm-cu130.txt` stack and the B200/KV-cache scripts describe
+a separate performance environment (Python 3.11, CUDA 12.9, vLLM 0.21.0,
+PyTorch 2.11+cu130, Transformers 5.8). They are **not a lockfile for the main
+paper runs**. See [the paper protocol and provenance status](docs/PAPER_PROTOCOL.md).
 
 Before editing YAMLs, set:
 
@@ -160,7 +169,54 @@ actors:
       cuda_visible_devices: "<your GPU ids>"
 ```
 
-## Quick start
+## Paper protocol
+
+For direct single-stage evaluation, apply the paper profile explicitly:
+
+```bash
+# Review the resolved config without loading models:
+python scripts/run_experiment.py configs/math500/qwen32b_gptq2bit/single_gptq2bit.yaml \
+    --paper-profile --seed "$RUN_SEED" --budget 32768 --write-config /tmp/paper-run.yaml
+# Execute the same settings on a suitable GPU environment:
+python scripts/run_experiment.py configs/math500/qwen32b_gptq2bit/single_gptq2bit.yaml \
+    --paper-profile --seed "$RUN_SEED" --budget 32768 -v
+```
+
+Set `RUN_SEED` externally for the run; the paper profile does not select a fixed seed.
+The profile selects temperature 0.6, top-p 0.95, top-k 20, and a **generated-token**
+budget of 32768 (4096/8192 for budget ablations). The supplied seed controls
+evaluation/sampling, not quantization: these commands load an existing quantized
+checkpoint. Pin its immutable revision in `actors[].backend_kwargs.revision`
+before an archival run. New runs save actual code/environment in `provenance.json`.
+
+Existing YAMLs are exploratory presets rather than verified historical paper-run
+manifests. Historical replicate configs, checkpoint revisions and whether
+quantization varied between runs still require original logs. See
+[protocol details](docs/PAPER_PROTOCOL.md).
+
+## Online loop rescue (+L)
+
+```bash
+python scripts/run_loop_rescue.py \
+    configs/math500/qwen32b_gptq2bit/single_gptq2bit.yaml \
+    configs/math500/qwen32b_fp16/single_fp16.yaml \
+    --seed "$RUN_SEED" --budget 32768 -v
+```
+
+This entry point stops low-bit generation online through vLLM engine steps.
+It commits the first pre-loop parseable answer, or queues a fresh FP16 rerun
+of the original question. Failed low-bit work remains counted; fallback scoring
+uses only the FP16 answer. The low-bit and FP16 waves run sequentially so the
+models need not reside on the GPU together. Add `--write-config PATH` to review
+the resolved settings without loading models.
+
+The generic pipeline `loop_detector` condition remains a segment-boundary hook;
+use the entry point above for online +L. Per-example generation time excludes
+model loading and inter-wave waiting; whole-run wall time is saved separately.
+See [protocol and timing details](docs/PAPER_PROTOCOL.md). GPU integration and
+paper speedups have not been independently reproduced by this patch.
+
+## Quick start (exploratory profiles)
 
 Run one quality experiment:
 
@@ -184,6 +240,7 @@ Typical files:
 
 ```text
 config.json
+provenance.json
 traces.jsonl
 judgements.jsonl
 metrics.jsonl
@@ -268,16 +325,24 @@ Common metrics include:
 | `accuracy`                | Whether the extracted final answer is correct.                     |
 | `parse_rate`              | Whether the final answer was extracted reliably.                   |
 | `reasoning_length`        | Total generated tokens in the trace.                               |
-| `loop_detected`           | Whether repetitive reasoning behavior was detected.                |
-| `loop_onset_tokens`       | Approximate token index where a loop begins.                       |
-| `commit_gap`              | Tokens generated after the first answer-like candidate.            |
-| `tokens_to_first_correct` | Approximate tokens until the correct answer first appears.         |
+| `loop_detected`           | At least four identical token 20-grams within a rolling 1024-token window. |
+| `loop_onset_tokens`       | First token position where that detector fires; -1 if absent.       |
+| `commit_gap`              | Fraction of generated tokens after the first parseable answer.      |
+| `tokens_to_first_answer`  | TTFA: first token prefix accepted by the task parser, regardless of correctness. |
 | `finish_commit`           | Whether the answer is visibly committed before final boxed output. |
 | `verification_spiral`     | Count of re-check / correction phrases.                            |
 | `actor_token_split`       | Token count by actor.                                              |
 | `total_generation_ms`     | Total generation time over timed segments.                         |
 | `segment_timing_ms`       | Generation time by actor.                                          |
 | `tokens_per_second`       | Tokens per second by actor.                                        |
+
+`tokens_to_first_correct` is retained only as a **legacy substring diagnostic**;
+it is not TTFA. `sentence_loop_detected` and `sentence_loop_onset_tokens` retain
+the old sentence diagnostics under separate names. New token metrics require
+saved generated IDs and verified token/text boundaries; they never fall back
+to word counts or character-ratio estimates. Missing alignment is unavailable
+(`null`), distinct from no answer (`-1`). Existing metrics files must be
+recomputed from suitable token-level traces before using the new definitions.
 
 Per-example metrics are saved to:
 

@@ -1,6 +1,13 @@
 from __future__ import annotations
 
 from typing import Optional
+import re
+
+
+def extract_last_number(text: str) -> Optional[str]:
+    """Final numeric field, with signs, decimals and thousands separators."""
+    numbers = re.findall(r"[-+]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?", text)
+    return numbers[-1].replace(",", "") if numbers else None
 
 
 def extract_last_boxed(text: str) -> Optional[str]:

@@ -56,10 +56,8 @@ class WinoGrandeAdapter(BenchmarkAdapter):
 
     def extract_answer(self, generated_text: str) -> Optional[str]:
         text = generated_text.strip()
-        m = re.search(r"\b([12])\b", text)
-        if m:
-            return m.group(1)
-        return None
+        choices = re.findall(r"\b([12])\b", text)
+        return choices[-1] if choices else None
 
     def is_correct(self, predicted: Optional[str], ground_truth: str) -> bool:
         if predicted is None:

@@ -104,6 +104,11 @@ class ArtifactStore:
         run_dir = self.base_dir / run_id
         run_dir.mkdir(parents=True, exist_ok=True)
         (run_dir / "config.json").write_text(json.dumps(config, indent=2))
+        from quantlab.artifacts.provenance import collect_provenance
+
+        (run_dir / "provenance.json").write_text(
+            json.dumps(collect_provenance(config), indent=2) + "\n"
+        )
         return run_id
 
     def save_trace(self, run_id: str, trace: Trace) -> None:

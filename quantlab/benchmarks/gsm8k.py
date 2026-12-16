@@ -4,6 +4,7 @@ import re
 from typing import Any, Optional
 
 from quantlab.benchmarks.base import BenchmarkAdapter, BenchmarkExample
+from quantlab.benchmarks.boxed import extract_last_boxed, extract_last_number
 
 _SYSTEM_PROMPT = (
     "You are a helpful math assistant. Solve the following grade-school math problem "
@@ -54,14 +55,8 @@ class GSM8KAdapter(BenchmarkAdapter):
         return f"{_SYSTEM_PROMPT}\n\nQuestion: {raw['question']}\n\nAnswer:"
 
     def extract_answer(self, generated_text: str) -> Optional[str]:
-        matches = _FINAL_RE.findall(generated_text)
-        if matches:
-            return _clean_number(matches[-1])
-        # Fallback: last number in the text
-        nums = re.findall(r"[\-\d,\.]+", generated_text)
-        if nums:
-            return _clean_number(nums[-1])
-        return None
+        boxed = extract_last_boxed(generated_text)
+        return (_clean_number(boxed) or None) if boxed is not None else extract_last_number(generated_text)
 
     def is_correct(self, predicted: Optional[str], ground_truth: str) -> bool:
         if predicted is None:

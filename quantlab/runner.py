@@ -7,7 +7,7 @@ from typing import Any, Optional
 
 from quantlab.actors.base import ActorConfig
 from quantlab.actors.registry import ActorRegistry
-from quantlab.artifacts.run_summary import build_summary
+from quantlab.artifacts.run_summary import build_summary, coerce_numeric_for_agg
 from quantlab.artifacts.store import ArtifactStore
 from quantlab.benchmarks.registry import BenchmarkRegistry
 from quantlab.config.schema import ExperimentConfig
@@ -135,10 +135,9 @@ def _build_run_summary(
         for key, value in row.items():
             if key == "example_id" or key in {"accuracy", "parse_rate"}:
                 continue
-            if isinstance(value, bool):
-                scalar_metrics.setdefault(key, []).append(int(value))
-            elif isinstance(value, (int, float)):
-                scalar_metrics.setdefault(key, []).append(value)
+            numeric = coerce_numeric_for_agg(value, key)
+            if numeric is not None:
+                scalar_metrics.setdefault(key, []).append(numeric)
 
     for metric_name, values in scalar_metrics.items():
         if not values:
@@ -162,6 +161,7 @@ def _record_example(
     wandb_logger: Optional[WandbRunLogger] = None,
 ) -> None:
     """Persist judgement, trace artifacts, timing, and optional external logging."""
+    trace.metadata["benchmark"] = adapter.name
     judgement = judge(trace, example, adapter)
 
     if config.output.save_traces:

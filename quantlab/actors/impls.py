@@ -59,6 +59,8 @@ class VLLMActor(ActorBase):
         handoff_plan_label: str = "",
         stage_prompt_placement: StagePromptPlacement = StagePromptPlacement.ASSISTANT_SUFFIX,
         stage_system_prompt: str = "",
+        loop_monitor=None,
+        answer_parser=None,
     ) -> tuple[TraceSegment, Optional[Any]]:
         if handoff_mode == HandoffMode.KV_CACHE:
             raise ValueError("VLLMActor does not support KV_CACHE handoff. Use TransformersActor.")
@@ -76,7 +78,13 @@ class VLLMActor(ActorBase):
             stage_system_prompt=stage_system_prompt,
             plan_label=handoff_plan_label,
         )
-        text, token_count, timing = backend.generate(prompt, params, stop_sequences)
+        if loop_monitor is None:
+            result = backend.generate(prompt, params, stop_sequences)
+        else:
+            result = backend.generate_until_loop(
+                prompt, params, loop_monitor, answer_parser, stop_sequences,
+            )
+        text, token_count, timing = result
 
         segment = TraceSegment(
             actor_id=self.actor_id,
@@ -85,6 +93,7 @@ class VLLMActor(ActorBase):
             start_token_idx=trace.next_token_idx,
             role=role,
             timing=timing,
+            metadata=dict(getattr(result, "token_metadata", {})),
         )
         return segment, None
 
@@ -124,7 +133,8 @@ class VLLMActor(ActorBase):
         rows = backend.generate_batch(prompts, params, stop_sequences)
 
         segments: list[TraceSegment] = []
-        for trace, (text, token_count, timing) in zip(traces, rows, strict=True):
+        for trace, result in zip(traces, rows, strict=True):
+            text, token_count, timing = result
             segments.append(
                 TraceSegment(
                     actor_id=self.actor_id,
@@ -133,6 +143,7 @@ class VLLMActor(ActorBase):
                     start_token_idx=trace.next_token_idx,
                     role=role,
                     timing=timing,
+                    metadata=dict(getattr(result, "token_metadata", {})),
                 )
             )
         return segments
@@ -194,9 +205,10 @@ class TransformersActor(ActorBase):
         if handoff_mode == HandoffMode.KV_CACHE and kv_state is not None:
             last_seg = trace.last_segment()
             incremental_text = (last_seg.text if last_seg else "") + prompt_suffix
-            text, token_count, timing, new_kv = backend.generate_with_kv(
+            result = backend.generate_with_kv(
                 incremental_text, params, kv_state, stop_sequences
             )
+            text, token_count, timing, new_kv = result
         else:
             prompt = trace.build_llm_prompt(
                 handoff_mode,
@@ -205,7 +217,8 @@ class TransformersActor(ActorBase):
                 stage_system_prompt=stage_system_prompt,
                 plan_label=handoff_plan_label,
             )
-            text, token_count, timing = backend.generate(prompt, params, stop_sequences)
+            result = backend.generate(prompt, params, stop_sequences)
+            text, token_count, timing = result
 
         segment = TraceSegment(
             actor_id=self.actor_id,
@@ -214,5 +227,6 @@ class TransformersActor(ActorBase):
             start_token_idx=trace.next_token_idx,
             role=role,
             timing=timing,
+            metadata=dict(getattr(result, "token_metadata", {})),
         )
         return segment, new_kv

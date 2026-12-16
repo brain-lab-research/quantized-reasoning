@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import re
+from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 
 from quantlab.benchmarks.base import BenchmarkAdapter, BenchmarkExample
-from quantlab.benchmarks.boxed import extract_last_boxed
+from quantlab.benchmarks.boxed import extract_last_boxed, extract_last_number
 
 _SYSTEM_PROMPT = (
     "You are a helpful math assistant. "
@@ -12,20 +12,17 @@ _SYSTEM_PROMPT = (
     "Put your final answer inside \\boxed{}."
 )
 
-_INT_RE = re.compile(r"^-?\d+")
-
-
 def _normalize_aime_int(raw: str) -> Optional[str]:
     s = raw.strip().replace(",", "").replace(" ", "")
     if not s:
         return None
     try:
-        return str(int(s))
-    except ValueError:
-        m = _INT_RE.match(s)
-        if m is None:
+        value = Decimal(s)
+        if not value.is_finite() or value != value.to_integral_value() or not 0 <= value <= 999:
             return None
-        return str(int(m.group(0)))
+        return str(int(value))
+    except InvalidOperation:
+        return None
 
 
 class AIME26Adapter(BenchmarkAdapter):
@@ -77,9 +74,8 @@ class AIME26Adapter(BenchmarkAdapter):
 
     def extract_answer(self, generated_text: str) -> Optional[str]:
         boxed = extract_last_boxed(generated_text)
-        if boxed is None:
-            return None
-        return _normalize_aime_int(boxed)
+        answer = boxed if boxed is not None else extract_last_number(generated_text)
+        return None if answer is None else _normalize_aime_int(answer)
 
     def is_correct(self, predicted: Optional[str], ground_truth: str) -> bool:
         if predicted is None:

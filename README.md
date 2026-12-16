@@ -1,6 +1,11 @@
 # Extreme Low-Bit Inference in Reasoning Models
 
+[![AAAI-27](https://img.shields.io/badge/AAAI--27-Accepted-007A78.svg)](https://aaai.org/conference/aaai/aaai-27/)
 [![arXiv](https://img.shields.io/badge/arXiv-2606.02011-b31b1b.svg)](https://arxiv.org/abs/2606.02011)
+
+Accepted at [AAAI-27](https://aaai.org/conference/aaai/aaai-27/), Montréal, Canada.
+
+[![Montréal at blue hour, with a collectible toy figure in a red Canada hockey jersey walking along the snowy promenade.](assets/aaai27-montreal.gif)](https://aaai.org/conference/aaai/aaai-27/)
 
 Code and experiments for:
 

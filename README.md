@@ -28,33 +28,25 @@ does most of the long reasoning work.
 
 ## Key results
 
-On low-bit-stable tasks, Qwen3-32B stays within 2.35 percentage points of FP16
-with the controls below. On MATH-500, planning plus loop rescue recovers
-79.3% of the accuracy lost to 2-bit quantization, leaving a 5.80-point gap.
+On MATH-500, loop rescue raises Qwen3-8B accuracy from 17.2% to 74.2%
+(+57.0 percentage points). For Qwen3-32B, FP16 planning plus loop rescue
+raises accuracy from 65.0% to 87.2% (+22.2 points).
 
-| Benchmark | FP16 | Direct 2-bit | Control | 2-bit + control | Δ vs FP16 (pp) |
-| --- | ---: | ---: | --- | ---: | ---: |
-| ARC-Easy | 94.78 | 94.36 | FP16 plan | 94.82 | +0.04 |
-| ARC-Challenge | 95.22 | 93.43 | FP16 plan | 93.77 | −1.45 |
-| GSM8K | 95.83 | 93.33 | Loop rescue | 93.48 | −2.35 |
-| MATH-500 | 93.00 | 65.00 | Plan + rescue | 87.20 | −5.80 |
+| Model | FP16 | Direct 2-bit | + FP16 plan | + Loop rescue | + Plan + rescue |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Qwen3-8B | 92.4 | 17.2 | 26.4 | 74.2 | 76.2 |
+| Qwen3-32B | 93.0 | 65.0 | 80.6 | 73.2 | 87.2 |
 
-Qwen3-32B accuracy (%), GPTQ W2A16, 32K generation budget. Each row specifies
-the control used. Δ is controlled accuracy minus FP16 accuracy, in percentage
-points. Source: [Table 2 of the paper](https://arxiv.org/html/2606.02011).
+MATH-500 accuracy (%), FP16 versus GPTQ W2A16, 32K generation budget. Results are
+reported in [Table 2 of the paper](https://arxiv.org/html/2606.02011).
+Loop rescue stops at a pre-loop answer when one exists, otherwise it reruns
+the question in FP16.
 
-ARC-Easy, ARC-Challenge, and GSM8K already retain most FP16 quality before
-intervention. MATH-500 shows recovery: the gap falls from 28.00 to 5.80 points
-with planning plus rescue. Loop rescue stops at a pre-loop answer when one
-exists, otherwise it reruns the question in FP16.
+In the process-degraded regime, the paper estimates a 2.21× speedup over FP16
+for loop rescue at batch 1 (1.98× at batch 8). These estimates use generated-token
+counts and measured decoding throughput, as reported in Table 4 and Appendix A.
 
-For the process-degraded regime as a whole, the paper estimates a 2.21× speedup
-over FP16 for loop rescue at batch 1 (1.98× at batch 8). These estimates use
-generated-token counts and measured decoding throughput, as reported in Table 4
-and Appendix A.
-
-<details>
-<summary>Trace diagnostics: what goes wrong under 2-bit quantization?</summary>
+### What goes wrong inside the trace?
 
 ![GPQA-Diamond: FP16 versus 2-bit accuracy, loop rate, budget exhaustion, reasoning closure, trace length, and token position of the first parseable answer for Qwen3-32B and Qwen3-8B.](assets/gpqa-trace-metrics.png)
 
@@ -63,8 +55,6 @@ budget-exhaustion rate, versus 3.0% and 0.0% for FP16. Mean reasoning length
 grows from 7,644 to 26,412 tokens. The extra tokens accompany lower accuracy.
 Figure 2 from [the paper](https://arxiv.org/html/2606.02011), under the 32K
 generation budget. TTFA is measured in tokens, not wall-clock time.
-
-</details>
 
 ## Keywords
 

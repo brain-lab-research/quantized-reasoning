@@ -26,6 +26,36 @@ The core idea is simple:
 A high-precision model can plan or rescue difficult parts, while a low-bit actor
 does most of the long reasoning work.
 
+## Key results
+
+On MATH-500, loop rescue raises Qwen3-8B accuracy from 17.2% to 74.2%
+(+57.0 percentage points). For Qwen3-32B, FP16 planning plus loop rescue
+raises accuracy from 65.0% to 87.2% (+22.2 points).
+
+| Model | FP16 | Direct 2-bit | + FP16 plan | + Loop rescue | + Plan + rescue |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Qwen3-8B | 92.4 | 17.2 | 26.4 | 74.2 | 76.2 |
+| Qwen3-32B | 93.0 | 65.0 | 80.6 | 73.2 | 87.2 |
+
+MATH-500 accuracy (%), FP16 versus GPTQ W2A16, 32K generation budget. Results are
+reported in [Table 2 of the paper](https://arxiv.org/html/2606.02011).
+Loop rescue stops at a pre-loop answer when one exists, otherwise it reruns
+the question in FP16.
+
+In the process-degraded regime, the paper estimates a 2.21× speedup over FP16
+for loop rescue at batch 1 (1.98× at batch 8). These estimates use generated-token
+counts and measured decoding throughput, as reported in Table 4 and Appendix A.
+
+### What goes wrong inside the trace?
+
+![GPQA-Diamond: FP16 versus 2-bit accuracy, loop rate, budget exhaustion, reasoning closure, trace length, and token position of the first parseable answer for Qwen3-32B and Qwen3-8B.](assets/gpqa-trace-metrics.png)
+
+On GPQA-Diamond, 2-bit Qwen3-8B reaches an 86.4% loop rate and an 85.9%
+budget-exhaustion rate, versus 3.0% and 0.0% for FP16. Mean reasoning length
+grows from 7,644 to 26,412 tokens. The extra tokens accompany lower accuracy.
+Figure 2 from [the paper](https://arxiv.org/html/2606.02011), under the 32K
+generation budget. TTFA is measured in tokens, not wall-clock time.
+
 ## Keywords
 
 low-bit reasoning, quantized reasoning models, extreme low-bit inference,
